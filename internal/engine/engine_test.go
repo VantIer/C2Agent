@@ -160,6 +160,43 @@ func TestConversationExecutesTool(t *testing.T) {
 	}
 }
 
+// A tool name that is no longer exposed to the LLM must be rejected before it
+// reaches the agent, even if the model hallucinates it.
+func TestHiddenLLMActionIsNotDispatched(t *testing.T) {
+	br := &fakeBackend{}
+	reg := newTestAgent(t, br)
+	cfg := config.Default()
+	cfg.Policy.AuthMode = 2
+	cfg.Policy.RoundLimit = 5
+	el := &fakeLLM{turns: []*llm.ChatResult{
+		toolTurn("", "c1", "create_file", `{"path":"/tmp/x"}`),
+		{Content: "done", Raw: llm.AssistantMessage("done", nil)},
+	}}
+	eng := NewWithClient(cfg, reg, el)
+	s, err := eng.NewSession("a1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.BeginChat(s.ID, "create a file"); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, eng, s.ID)
+
+	if br.called("create_file") {
+		t.Fatal("operator-only action was dispatched to the agent")
+	}
+	found := false
+	for _, e := range eng.GetTranscript(s.ID) {
+		if strings.Contains(e.Text, "unknown action: create_file") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("missing rejection in transcript: %#v", eng.GetTranscript(s.ID))
+	}
+}
+
 func TestAuthDenied(t *testing.T) {
 	br := &fakeBackend{}
 	reg := newTestAgent(t, br)

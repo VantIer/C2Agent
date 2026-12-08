@@ -70,16 +70,21 @@ func TestChatStreamToolCalls(t *testing.T) {
 
 func TestBuildTools(t *testing.T) {
 	tools := BuildTools()
-	if len(tools) == 0 {
-		t.Fatal("no tools generated")
+	if len(tools) != 9 {
+		t.Fatalf("tool count = %d, want 9", len(tools))
 	}
 	names := map[string]bool{}
 	for _, tool := range tools {
 		names[tool.Function.Name] = true
 	}
-	for _, want := range []string{"read_file", "list_dir", "exec_cmd"} {
+	for _, want := range []string{"read_file", "list_dir", "exec_cmd", "write_file", "edit_file"} {
 		if !names[want] {
 			t.Fatalf("tool %q missing", want)
+		}
+	}
+	for _, hidden := range []string{"create_file", "rename_file", "rename_dir", "copy", "move"} {
+		if names[hidden] {
+			t.Fatalf("operator-only tool %q was exposed to the LLM", hidden)
 		}
 	}
 }

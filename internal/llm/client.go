@@ -176,7 +176,8 @@ func (c *Client) buildResult(content string, calls []ToolCall) *ChatResult {
 	}
 }
 
-// BuildTools generates the OpenAI tool schema from the command table.
+// BuildTools generates the OpenAI tool schema from the LLM-visible command
+// table.
 func BuildTools() []openai.ChatCompletionToolParam {
 	out := make([]openai.ChatCompletionToolParam, 0, len(command.Specs))
 	for _, s := range command.Specs {

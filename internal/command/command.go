@@ -1,6 +1,9 @@
 // Package command is the single source of truth for the actions the LLM can
 // invoke: their protocol code, parameters, risk level, description and safety
-// checks. The LLM tool schema is generated from this table.
+// checks. The LLM tool schema is generated from this table. Actions that are
+// only used by the operator (Web file manager / direct calls) are deliberately
+// left without metadata here, so they stay on the wire protocol but are never
+// advertised to the model.
 package command
 
 import (
@@ -64,9 +67,6 @@ var actionMetas = map[string]actionMeta{
 	"write_file": meta(false,
 		"Create or overwrite a file with the given content.", []string{"path", "content"},
 		map[string]string{"path": "File path.", "content": "Full file content."}),
-	"create_file": meta(false,
-		"Create an empty file.", []string{"path"},
-		map[string]string{"path": "File path."}),
 	"delete_file": meta(false,
 		"Delete a file.", []string{"path"},
 		map[string]string{"path": "File path."}),
@@ -76,12 +76,6 @@ var actionMetas = map[string]actionMeta{
 	"make_dir": meta(false,
 		"Create a directory (parents included).", []string{"path"},
 		map[string]string{"path": "Directory path."}),
-	"rename_file": meta(false,
-		"Rename a file.", []string{"path", "new_name"},
-		map[string]string{"path": "File path.", "new_name": "New file name (no directory)."}),
-	"rename_dir": meta(false,
-		"Rename a directory.", []string{"path", "new_name"},
-		map[string]string{"path": "Directory path.", "new_name": "New directory name."}),
 	"edit_file": meta(false,
 		"Replace an exact text snippet in a file. Copy `old_text` verbatim from a prior read_file result (including indentation and line endings); it must match exactly one place in the file. Include a few surrounding lines if the snippet is not unique. Use new_text=\"\" to delete the snippet.",
 		[]string{"path", "old_text", "new_text"},
@@ -90,27 +84,28 @@ var actionMetas = map[string]actionMeta{
 			"old_text": "Exact existing text to replace. Must be copied verbatim and be unique in the file.",
 			"new_text": "Replacement text (empty string deletes old_text).",
 		}),
-	"copy": meta(false,
-		"Copy a file or directory.", []string{"src", "dest"},
-		map[string]string{"src": "Source path.", "dest": "Destination path."}),
-	"move": meta(false,
-		"Move a file or directory.", []string{"src", "dest"},
-		map[string]string{"src": "Source path.", "dest": "Destination path."}),
 	"exec_cmd": meta(false,
 		"Execute a shell command on the target and return its output.", []string{"command"},
 		map[string]string{"command": "The shell command to run."}),
 }
 
-// Specs lists every action, derived from the wire protocol action table so the
-// code / name / ordered parameters are defined in exactly one place.
+// Specs lists the actions exposed to the LLM. It is derived from the wire
+// protocol action table, but actions without entry in actionMetas (operator /
+// Web-only actions) are skipped. This keeps code / name / ordered parameters
+// defined in exactly one place without exposing every protocol action.
 var Specs []Spec
 
 var byName = map[string]Spec{}
 
 func init() {
-	Specs = make([]Spec, 0, len(protocol.Actions))
+	Specs = make([]Spec, 0, len(actionMetas))
 	for _, a := range protocol.Actions {
-		m := actionMetas[a.Name]
+		m, ok := actionMetas[a.Name]
+		if !ok {
+			// Operator/Web-only action: its protocol code stays valid, but it
+			// is not an LLM tool.
+			continue
+		}
 		params := make([]Param, len(a.Params))
 		for i, name := range a.Params {
 			params[i] = Param{Name: name, Required: m.required[name], Description: m.paramDesc[name]}
@@ -158,7 +153,8 @@ func positiveInt(v any) (int, bool) {
 	return n, true
 }
 
-// SpecByName returns the spec for an action.
+// SpecByName returns the LLM spec for an action. Operator/Web-only actions
+// have no spec, so they are rejected before dispatch.
 func SpecByName(name string) (Spec, bool) {
 	s, ok := byName[name]
 	return s, ok

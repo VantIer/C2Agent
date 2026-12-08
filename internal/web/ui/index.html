@@ -262,6 +262,7 @@
                 <button class="btn small" id="filesRefreshBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>Refresh</button>
                 <button class="btn small" id="filesParentBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>Parent</button>
                 <button class="btn small" id="filesNewBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>New</button>
+                <button class="btn small" id="filesRenameBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>Rename</button>
                 <button class="btn small" id="filesCopyBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy</button>
                 <button class="btn small" id="filesMoveBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>Move</button>
                 <button class="btn small" id="filesDeleteBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>Delete</button>
@@ -819,7 +820,21 @@ $('filesDownloadBtn').onclick = () => {
     const p = joinPath(filesCwd, selectedFile.name);
     window.location.href = `/api/files/download?agent_id=${encodeURIComponent(activeAgent || '')}&path=${encodeURIComponent(p)}`;
 };
-function openPathModal(title, value, cb) { $('filesPathModalTitle').textContent = title; $('filesPathModalInput').value = value; filesPathModalCb = cb; $('filesPathModal').classList.add('show'); $('filesPathModalInput').focus(); $('filesPathModalInput').select(); }
+function openPathModal(title, value, cb, placeholder) { $('filesPathModalTitle').textContent = title; $('filesPathModalInput').value = value; $('filesPathModalInput').placeholder = placeholder || 'Enter destination path...'; filesPathModalCb = cb; $('filesPathModal').classList.add('show'); $('filesPathModalInput').focus(); $('filesPathModalInput').select(); }
+$('filesRenameBtn').onclick = () => {
+    if (!selectedFile) { showToast('Select a file first', true); return; }
+    const sel = selectedFile;
+    const path = joinPath(filesCwd, sel.name);
+    openPathModal('Rename: ' + sel.name, sel.name, async (newName) => {
+        newName = (newName || '').trim();
+        if (!newName || newName === sel.name) return;
+        const r = await postJSON('/api/files/rename', { agent_id: activeAgent, path, new_name: newName, is_dir: !!sel.is_dir });
+        const out = (r.result || '').trim();
+        if (r.error) showToast(r.error, true);
+        else if (out && !/^Successfully renamed/i.test(out)) showToast(out, true);
+        else { showToast('Renamed'); loadFilesList(); }
+    }, 'Enter new name...');
+};
 $('filesCopyBtn').onclick = () => { if (!selectedFile) { showToast('Select a file first', true); return; } const src = joinPath(filesCwd, selectedFile.name); openPathModal('Copy: ' + selectedFile.name, src, async (dest) => { if (!dest) return; const r = await postJSON('/api/files/copy', { agent_id: activeAgent, src, dest }); if (r.error) showToast(r.error, true); else loadFilesList(); }); };
 $('filesMoveBtn').onclick = () => { if (!selectedFile) { showToast('Select a file first', true); return; } const src = joinPath(filesCwd, selectedFile.name); openPathModal('Move: ' + selectedFile.name, src, async (dest) => { if (!dest) return; const r = await postJSON('/api/files/move', { agent_id: activeAgent, src, dest }); if (r.error) showToast(r.error, true); else loadFilesList(); }); };
 $('filesPathModalCancel').onclick = () => $('filesPathModal').classList.remove('show');

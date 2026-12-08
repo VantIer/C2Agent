@@ -657,7 +657,7 @@ C2 将动作表编译为 OpenAI tools。每个动作一个 function：
 }
 ```
 
-动作清单与参数（与第 2 节动作表一一对应）：
+LLM 工具清单与参数（§5.1 线上协议动作表的子集）：
 
 | action | 参数（required 加粗） |
 | ------ | --------------------- |
@@ -665,18 +665,16 @@ C2 将动作表编译为 OpenAI tools。每个动作一个 function：
 | list_dir | **path**（可选，默认 `.`） |
 | read_file | **path**, start_line, end_line |
 | write_file | **path**, **content** |
-| create_file | **path** |
 | delete_file | **path** |
 | delete_dir | **path** |
 | make_dir | **path** |
-| rename_file | **path**, **new_name** |
-| rename_dir | **path**, **new_name** |
 | edit_file | **path**, **old_text**, **new_text**（精确片段替换；`old_text` 须唯一匹配，删除用空 `new_text`） |
-| copy | **src**, **dest** |
-| move | **src**, **dest** |
 | exec_cmd | **command** |
 
-- 工具定义由 `llm/client.go`（`BuildTools`）从 `command` 包的动作表**自动生成**，避免两处漂移。
+> `create_file`、`rename_file`、`rename_dir`、`copy`、`move` 仍保留在线上协议与操作员/Web 文件管理器中，
+> 但不对 LLM 暴露（`command` 包中没有它们的 LLM 元数据）。
+
+- 工具定义由 `llm/client.go`（`BuildTools`）从 `command` 包的 **LLM 可见动作表**自动生成，避免两处漂移。
 - `system_prompt` 中 `{system_name}` 由 C2 按当前会话绑定 Agent 的 OS 替换；提示词不含 agent id/host。
 
 ### 8.2 会话循环
@@ -890,7 +888,8 @@ if err := stream.Err(); err != nil { /* 网络 / 接口错误 */ }
 
 ### 11.4 `internal/command`
 
-- 单一动作表：`name → {cmdCode, params[], lowRisk, description, schema}`。
+- LLM 可见动作表：`name → {cmdCode, params[], lowRisk, description, schema}`；
+  仅给操作员/Web 使用的动作保留协议 code，但不在此表中，因此不会生成 LLM tools。
 - `CheckSafety(action, params)`：对 `exec_cmd` 及 Shell 生成命令做黑名单/正则拦截
   （如 `rm -rf /`、`format c:`、`mkfs.`、`dd if=/dev/zero` 等）。
 - `RequiresAuth(mode, action)`；`CodeFor` / `ParamsFor`（按固定顺序）。
@@ -947,7 +946,8 @@ if err := stream.Err(); err != nil { /* 网络 / 接口错误 */ }
     `POST /api/stop`（带 `session_id`）、`POST /api/reset`（带 `session_id`）
   - `GET /api/chat-stream`（带 `session_id`；返回 SSE，附加时先重放快照）
   - `POST /api/exec-cmd`（直连命令，入 active Agent 的队列，不属任何会话）
-  - `GET /api/files/list`、`POST /api/files/{parent,chdir,new,delete,mkdir,copy,move}`
+  - `GET /api/files/cwd`、`GET /api/files/list`、
+    `POST /api/files/{new,mkdir,rename,delete,copy,move}`
   - `GET /api/files/download`、`POST /api/files/upload`
 - SSE 事件均携带 `agent` 与 `session` 字段，前端按当前会话过滤。
 - 前端 `ui/`：左侧 Agent 列表、会话标签页（多会话切换/新建/关闭）、聊天区（Markdown / 终端风格）、

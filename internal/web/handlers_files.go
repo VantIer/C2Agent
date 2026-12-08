@@ -125,6 +125,40 @@ func (s *Server) handleFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, map[string]any{"result": out})
 }
+func (s *Server) handleFileRename(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AgentID string `json:"agent_id"`
+		Path    string `json:"path"`
+		NewName string `json:"new_name"`
+		IsDir   bool   `json:"is_dir"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		writeJSON(w, 400, map[string]any{"error": err.Error()})
+		return
+	}
+	if req.Path == "" || req.NewName == "" {
+		writeJSON(w, 400, map[string]any{"error": "path and new_name required"})
+		return
+	}
+	if strings.ContainsAny(req.NewName, `/\`) {
+		writeJSON(w, 400, map[string]any{"error": "new_name must be a bare name without path separators"})
+		return
+	}
+	action := "rename_file"
+	if req.IsDir {
+		action = "rename_dir"
+	}
+	out, err := s.eng.RunAction(req.AgentID, action, map[string]any{
+		"path":     req.Path,
+		"new_name": req.NewName,
+	})
+	if err != nil {
+		writeJSON(w, 503, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, 200, map[string]any{"result": out})
+}
+
 func (s *Server) handleFileCopy(w http.ResponseWriter, r *http.Request) {
 	s.fileAction(w, r, "copy", "src", "dest")
 }

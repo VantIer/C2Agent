@@ -97,6 +97,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/files/mkdir", s.handleFileMkdir)
 	m.HandleFunc("POST /api/files/new", s.handleFileNew)
 	m.HandleFunc("POST /api/files/delete", s.handleFileDelete)
+	m.HandleFunc("POST /api/files/rename", s.handleFileRename)
 	m.HandleFunc("POST /api/files/copy", s.handleFileCopy)
 	m.HandleFunc("POST /api/files/move", s.handleFileMove)
 	m.HandleFunc("GET /api/files/download", s.handleFileDownload)

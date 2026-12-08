@@ -30,6 +30,42 @@ func TestSpecsMatchProtocolActions(t *testing.T) {
 	}
 }
 
+// The LLM tool surface must stay a curated subset. Operator/Web-only actions
+// keep their wire-protocol codes but must not leak into Specs / SpecByName.
+func TestSpecsExcludeOperatorOnlyActions(t *testing.T) {
+	operatorOnly := map[string]bool{
+		"create_file": true, "rename_file": true, "rename_dir": true,
+		"copy": true, "move": true,
+	}
+	// Every wire-protocol action must be explicitly classified: either it has
+	// an LLM spec, or it is listed as operator/Web-only. This catches a new
+	// protocol action silently disappearing from the tool list.
+	for _, a := range protocol.Actions {
+		_, visible := SpecByName(a.Name)
+		if operatorOnly[a.Name] && visible {
+			t.Errorf("operator-only action %q is exposed to the LLM", a.Name)
+		}
+		if !operatorOnly[a.Name] && !visible {
+			t.Errorf("protocol action %q is neither an LLM tool nor classified operator-only", a.Name)
+		}
+	}
+
+	want := map[string]bool{
+		"get_cwd": true, "list_dir": true, "read_file": true,
+		"write_file": true, "delete_file": true, "delete_dir": true,
+		"make_dir": true, "edit_file": true, "exec_cmd": true,
+	}
+	for _, s := range Specs {
+		if !want[s.Name] {
+			t.Errorf("unexpected LLM action %q", s.Name)
+		}
+		delete(want, s.Name)
+	}
+	for name := range want {
+		t.Errorf("missing LLM action %q", name)
+	}
+}
+
 func TestClampReadFileRange(t *testing.T) {
 	params := map[string]any{"start_line": "1", "end_line": "1000"}
 	ClampReadFileRange("read_file", params)

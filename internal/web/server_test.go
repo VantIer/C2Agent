@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/openai/openai-go"
@@ -22,33 +23,51 @@ func (fakeLLM) Chat(context.Context, []llm.Message, []openai.ChatCompletionToolP
 	return &llm.ChatResult{Content: "ok"}, nil
 }
 
-type fakeBackend struct{}
+type fakeBackend struct {
+	mu      sync.Mutex
+	actions []string
+}
 
-func (fakeBackend) Execute(_ context.Context, action string, _ map[string]any) (string, error) {
+func (f *fakeBackend) Execute(_ context.Context, action string, _ map[string]any) (string, error) {
+	f.mu.Lock()
+	f.actions = append(f.actions, action)
+	f.mu.Unlock()
 	if action == "list_dir" {
 		return "DIR 0 docs\nFILE 12 a.txt", nil
 	}
 	return "ok", nil
 }
-func (fakeBackend) Upload(context.Context, string, string) (string, error) { return "uploaded", nil }
-func (fakeBackend) Download(context.Context, string, string) (string, error) {
+func (f *fakeBackend) Upload(context.Context, string, string) (string, error) { return "uploaded", nil }
+func (f *fakeBackend) Download(context.Context, string, string) (string, error) {
 	return "downloaded", nil
 }
-func (fakeBackend) Shutdown(context.Context) error { return nil }
-func (fakeBackend) Close() error                   { return nil }
+func (f *fakeBackend) Shutdown(context.Context) error { return nil }
+func (f *fakeBackend) Close() error                   { return nil }
 
-func newTestServer(t *testing.T) (*Server, *agent.Agent) {
+func (f *fakeBackend) called(action string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, a := range f.actions {
+		if a == action {
+			return true
+		}
+	}
+	return false
+}
+
+func newTestServer(t *testing.T) (*Server, *fakeBackend) {
 	t.Helper()
 	cfg := config.Default()
 	reg := agent.NewRegistry()
+	backend := &fakeBackend{}
 	ag := agent.New(agent.Options{
 		ID: "a1", Kind: agent.KindShell, Hostname: "host", OS: "Linux",
-		Backend: fakeBackend{}, CmdTimeout: 5_000_000_000, TimeoutAction: "fail",
+		Backend: backend, CmdTimeout: 5_000_000_000, TimeoutAction: "fail",
 	})
 	reg.Register(ag)
 	t.Cleanup(ag.Close)
 	eng := engine.NewWithClient(cfg, reg, fakeLLM{})
-	return New(cfg, eng), ag
+	return New(cfg, eng), backend
 }
 
 func doRequest(t *testing.T, h http.Handler, method, target string, body string, mutate func(*http.Request)) *httptest.ResponseRecorder {
@@ -175,6 +194,7 @@ func TestExecAndFileActions(t *testing.T) {
 		{http.MethodPost, "/api/files/mkdir", `{"agent_id":"a1","path":"/x"}`, 200},
 		{http.MethodPost, "/api/files/new", `{"agent_id":"a1","path":"/x"}`, 200},
 		{http.MethodPost, "/api/files/delete", `{"agent_id":"a1","path":"/x"}`, 200},
+		{http.MethodPost, "/api/files/rename", `{"agent_id":"a1","path":"/x","new_name":"y","is_dir":false}`, 200},
 		{http.MethodPost, "/api/files/copy", `{"agent_id":"a1","src":"/a","dest":"/b"}`, 200},
 		{http.MethodPost, "/api/files/move", `{"agent_id":"a1","src":"/a","dest":"/b"}`, 200},
 		{http.MethodPost, "/api/shutdown", `{"agent_id":"a1"}`, 200},
@@ -184,6 +204,40 @@ func TestExecAndFileActions(t *testing.T) {
 		if rec.Code != tc.want {
 			t.Errorf("%s %s = %d, want %d: %s", tc.method, tc.target, rec.Code, tc.want, rec.Body.String())
 		}
+	}
+}
+
+func TestFileRenameDispatchesExpectedAction(t *testing.T) {
+	srv, backend := newTestServer(t)
+	h := srv.srv.Handler
+
+	cases := []struct {
+		body string
+		want string
+	}{
+		{`{"agent_id":"a1","path":"/a","new_name":"b","is_dir":false}`, "rename_file"},
+		{`{"agent_id":"a1","path":"/a","new_name":"b","is_dir":true}`, "rename_dir"},
+	}
+	for _, tc := range cases {
+		rec := doRequest(t, h, http.MethodPost, "/api/files/rename", tc.body, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("rename status = %d: %s", rec.Code, rec.Body.String())
+		}
+		if !backend.called(tc.want) {
+			t.Errorf("rename did not dispatch %q", tc.want)
+		}
+	}
+
+	rec := doRequest(t, h, http.MethodPost, "/api/files/rename",
+		`{"agent_id":"a1","path":"/a"}`, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing new_name status = %d, want 400", rec.Code)
+	}
+
+	rec = doRequest(t, h, http.MethodPost, "/api/files/rename",
+		`{"agent_id":"a1","path":"/a","new_name":"sub/b"}`, nil)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("separator new_name status = %d, want 400", rec.Code)
 	}
 }
 
